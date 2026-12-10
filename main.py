@@ -2,7 +2,7 @@ from fastmcp import FastMCP
 from playwright.sync_api import sync_playwright
 import os
 import time
-import base64
+import requests
 
 # --- НАСТРОЙКИ ---
 OTK_URL = "https://lk.otk.su/login" 
@@ -12,26 +12,40 @@ OTK_PASS = "aspsber26"
 mcp = FastMCP("OTK_M02")
 
 @mcp.tool()
-def send_to_otk(driver_name: str, truck_plate: str, trailer_plate: str, files_b64: list[str]) -> str:
-    """Отправляет данные в ОТК. Принимает файлы в формате Base64."""
+def send_to_otk(driver_name: str, truck_plate: str, trailer_plate: str, doc_paths: list[str]) -> str:
+    """Отправляет данные в ОТК. Принимает публичные ссылки на файлы (doc_paths)."""
     try:
-        file_payloads = []
+        downloaded_files = []
         
-        # Декодируем Base64 в память (без сохранения на диск)
-        for i, b64_str in enumerate(files_b64):
-            if not b64_str:
+        # 1. Скачиваем файлы по ссылкам
+        for i, url in enumerate(doc_paths):
+            if not url:
                 continue
-            # На всякий случай убираем префикс data:image/jpeg;base64,
-            if "," in b64_str:
-                b64_str = b64_str.split(",")[1]
-                
-            file_bytes = base64.b64decode(b64_str)
-            file_payloads.append({
-                "name": f"doc_{i}.jpg",
-                "mimeType": "image/jpeg",
-                "buffer": file_bytes
-            })
+            
+            file_path = f"/tmp/doc_{i}.jpg"
+            headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+            
+            try:
+                response = requests.get(url, headers=headers, timeout=20, allow_redirects=True)
+            except Exception as e:
+                return f"Ошибка сети при скачивании файла {url}: {str(e)}"
+            
+            # Защита от скачивания HTML-страниц вместо картинок
+            content_type = response.headers.get('Content-Type', '')
+            if 'text/html' in content_type:
+                return f"Ошибка: По ссылке {url} скачалась HTML-страница, а не картинка. (Скорее всего, это Google Диск или закрытая ссылка)."
+            
+            if len(response.content) < 1000:
+                return f"Ошибка: Файл по ссылке {url} слишком маленький и не является нормальной картинкой."
 
+            with open(file_path, "wb") as f:
+                f.write(response.content)
+            downloaded_files.append(file_path)
+
+        if not downloaded_files:
+            return "Ошибка: Не удалось скачать ни одного файла."
+
+        # 2. Запускаем браузер и заполняем форму
         with sync_playwright() as p:
             browser = p.chromium.launch(
                 headless=True,
@@ -62,9 +76,9 @@ def send_to_otk(driver_name: str, truck_plate: str, trailer_plate: str, files_b6
             page.fill('input[name="fill-trailerOwnerFull"]', 'ИП Тестов')
             page.fill('input[name="trailerPlate"]', trailer_plate)
 
-            # Загрузка файлов из памяти
-            if file_payloads:
-                page.set_input_files('input[type="file"]', file_payloads)
+            # Загрузка файлов
+            if downloaded_files:
+                page.set_input_files('input[type="file"]', downloaded_files)
                 time.sleep(3) # Пауза, чтобы ОТК успел проглотить файлы
 
             # Отправка
@@ -79,7 +93,7 @@ def send_to_otk(driver_name: str, truck_plate: str, trailer_plate: str, files_b6
             browser.close()
             
             if "/create/" in result_link:
-                return f"Ошибка: форма не отправилась. Возможно, файлы не подошли (или превышен лимит веса)."
+                return f"Ошибка: форма не отправилась. Возможно, ОТК не принял файлы."
             
             return f"Успешно! Ссылка на результат: {result_link}"
 
