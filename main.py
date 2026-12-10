@@ -8,38 +8,52 @@ import requests
 OTK_URL = "https://lk.otk.su/login" 
 OTK_USER = "replitovnareplita@gmail.com" 
 OTK_PASS = "aspsber26" 
-# Твой вебхук Битрикс24
-BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/твой_код_вебхука/" 
+# Твой вебхук Битрикс24 (обязательно со слэшем на конце)
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/" 
 
 mcp = FastMCP("OTK_M02")
 
 @mcp.tool()
-def send_to_otk_from_bitrix_chat(chat_id: str, driver_name: str, truck_plate: str, trailer_plate: str, test_mode: bool = False) -> str:
-    """Берет файлы из чата Битрикс24 и отправляет в ОТК."""
+def send_to_otk_from_bitrix_chat(chat_name: str, driver_name: str, truck_plate: str, trailer_plate: str, test_mode: bool = False) -> str:
+    """Ищет чат по названию в Битрикс24, берет файлы и отправляет в ОТК."""
     try:
-        # 1. Получаем последние сообщения из чата Битрикс24
-        # Метод im.dialog.messages.get возвращает историю сообщений
-        response = requests.post(f"{BITRIX_WEBHOOK}im.dialog.messages.get.json", json={
-            "DIALOG_ID": chat_id,
-            "LIMIT": 10 # Берем последние 10 сообщений
+        # 1. Получаем список последних чатов
+        res = requests.post(f"{BITRIX_WEBHOOK}im.recent.get.json", json={"SKIP_OPENLINES": "Y"})
+        if res.status_code != 200:
+            return f"Ошибка API Битрикс24 (recent): {res.text}"
+
+        items = res.json().get('result', {}).get('items', [])
+        
+        # 2. Ищем чат по названию
+        target_chat_id = None
+        for item in items:
+            title = item.get('title', '')
+            # Ищем чат, в названии которого есть М02 (или M02)
+            if chat_name.lower() in title.lower() or "м02" in title.lower() or "m02" in title.lower():
+                target_chat_id = item.get('id') # Это будет chat123 или подобное
+                break
+
+        if not target_chat_id:
+            return f"Ошибка: Не удалось найти чат с названием '{chat_name}'. Проверь, как он называется в Битрикс24."
+
+        # 3. Получаем историю сообщений этого чата
+        res_msgs = requests.post(f"{BITRIX_WEBHOOK}im.dialog.messages.get.json", json={
+            "DIALOG_ID": target_chat_id,
+            "LIMIT": 20 
         })
         
-        if response.status_code != 200:
-            return f"Ошибка API Битрикс24: {response.text}"
-
-        messages_data = response.json().get('result', {}).get('messages', [])
+        messages = res_msgs.json().get('result', {}).get('messages', [])
         
         downloaded_files = []
         file_count = 0
 
-        # 2. Ищем файлы в сообщениях
-        for msg in messages_data:
-            # В Битрикс24 файлы могут лежать в 'files' или 'params'
+        # 4. Вытаскиваем файлы
+        for msg in messages:
             files = msg.get('files', [])
             for file in files:
                 file_url = file.get('urlDownload')
                 if file_url:
-                    file_path = f"/tmp/doc_{file_count}.pdf" # Сохраняем как pdf или jpg
+                    file_path = f"/tmp/doc_{file_count}.pdf"
                     file_content = requests.get(file_url).content
                     with open(file_path, "wb") as f:
                         f.write(file_content)
@@ -47,12 +61,12 @@ def send_to_otk_from_bitrix_chat(chat_id: str, driver_name: str, truck_plate: st
                     file_count += 1
         
         if not downloaded_files:
-            return "Ошибка: В указанном чате не найдено файлов."
+            return f"Ошибка: В чате '{target_chat_id}' не найдено файлов."
 
         if test_mode:
-            return f"ТЕСТ УСПЕШЕН. Скачано {len(downloaded_files)} файлов из чата {chat_id}. В ОТК не отправлял."
+            return f"ТЕСТ УСПЕШЕН. Чат найден (ID: {target_chat_id}). Скачано {len(downloaded_files)} файлов. В ОТК не отправлял."
 
-        # 3. Запускаем робота в ОТК (Playwright)
+        # 5. Отправляем в ОТК
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             page = browser.new_page()
@@ -75,7 +89,6 @@ def send_to_otk_from_bitrix_chat(chat_id: str, driver_name: str, truck_plate: st
             page.fill('input[name="fill-trailerOwnerFull"]', 'ИП Тестов')
             page.fill('input[name="trailerPlate"]', trailer_plate)
 
-            # Загружаем все найденные файлы
             page.set_input_files('input[type="file"]', downloaded_files)
             time.sleep(3)
 
