@@ -9,7 +9,7 @@ from datetime import datetime
 OTK_URL = "https://lk.otk.su/login" 
 OTK_USER = "replitovnareplita@gmail.com" 
 OTK_PASS = "aspsber26" 
-BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/" 
+BITRIX_WEBHOOK = "" # ВСТАВЬ СЮДА СВОЙ ВЕБХУК
 
 # ИСПОЛЬЗУЕМ СТАНДАРТНОЕ ПОЛЕ КОММЕНТАРИЯ
 OTK_RESULT_FIELD = "COMMENTS" 
@@ -20,7 +20,10 @@ mcp = FastMCP("OTK_M02")
 def send_to_otk_from_bitrix_chat(
     chat_name: str, driver_name: str, phone: str, truck_owner: str,
     truck_plate: str, trailer_owner: str, trailer_plate: str, 
-    deal_id: str, entity_type: str = "deal", test_mode: bool = False
+    deal_id: str, 
+    entity_type: str = "deal", 
+    responsible_name: str = "Логист Тестов Т.Т.", # <-- ДОБАВЛЕНО СЮДА
+    test_mode: bool = False
 ) -> str:
     """Ищет чат, забирает файлы, отправляет в ОТК и пишет результат в поле."""
     try:
@@ -112,7 +115,7 @@ def send_to_otk_from_bitrix_chat(
                 f"<b>Дата:</b> {date_str}<br>"
                 f"<b>Статус:</b> Отправлен на проверку<br>"
                 f"<b>Состав:</b> {driver_name} (Тягач: {truck_plate}, Прицеп: {trailer_plate})<br>"
-                f"<b>Ответственный:</b> Система GigaCowork (AI)<br>"
+                f"<b>Ответственный:</b> {responsible_name}<br>" # <-- ЗАМЕНЕНО ЗДЕСЬ
                 f"<b>Ссылка на результат:</b> <a href='{result_link}'>{result_link}</a>"
             )
 
