@@ -2,33 +2,57 @@ from fastmcp import FastMCP
 from playwright.sync_api import sync_playwright
 import os
 import time
-import base64
+import requests
 
+# --- НАСТРОЙКИ ---
 OTK_URL = "https://lk.otk.su/login" 
 OTK_USER = "replitovnareplita@gmail.com" 
 OTK_PASS = "aspsber26" 
+# Твой вебхук Битрикс24
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/твой_код_вебхука/" 
 
 mcp = FastMCP("OTK_M02")
 
 @mcp.tool()
-def send_to_otk(driver_name: str, truck_plate: str, trailer_plate: str, file_b64: str, test_mode: bool = False) -> str:
-    """Принимает файл в Base64. Если test_mode=True, просто проверяет файл и не идет в ОТК."""
+def send_to_otk_from_bitrix_chat(chat_id: str, driver_name: str, truck_plate: str, trailer_plate: str, test_mode: bool = False) -> str:
+    """Берет файлы из чата Битрикс24 и отправляет в ОТК."""
     try:
-        if "," in file_b64:
-            file_b64 = file_b64.split(",")[1]
-            
-        file_path = "/tmp/doc.jpg"
-        file_data = base64.b64decode(file_b64)
+        # 1. Получаем последние сообщения из чата Битрикс24
+        # Метод im.dialog.messages.get возвращает историю сообщений
+        response = requests.post(f"{BITRIX_WEBHOOK}im.dialog.messages.get.json", json={
+            "DIALOG_ID": chat_id,
+            "LIMIT": 10 # Берем последние 10 сообщений
+        })
         
-        with open(file_path, "wb") as f:
-            f.write(file_data)
+        if response.status_code != 200:
+            return f"Ошибка API Битрикс24: {response.text}"
 
-        # --- РЕЖИМ ТЕСТИРОВАНИЯ (БЕЗ ОТК) ---
+        messages_data = response.json().get('result', {}).get('messages', [])
+        
+        downloaded_files = []
+        file_count = 0
+
+        # 2. Ищем файлы в сообщениях
+        for msg in messages_data:
+            # В Битрикс24 файлы могут лежать в 'files' или 'params'
+            files = msg.get('files', [])
+            for file in files:
+                file_url = file.get('urlDownload')
+                if file_url:
+                    file_path = f"/tmp/doc_{file_count}.pdf" # Сохраняем как pdf или jpg
+                    file_content = requests.get(file_url).content
+                    with open(file_path, "wb") as f:
+                        f.write(file_content)
+                    downloaded_files.append(file_path)
+                    file_count += 1
+        
+        if not downloaded_files:
+            return "Ошибка: В указанном чате не найдено файлов."
+
         if test_mode:
-            file_size_kb = len(file_data) / 1024
-            return f"ТЕСТ УСПЕШЕН. Сервер получил файл и сохранил его. Размер: {file_size_kb:.2f} КБ. В ОТК НЕ ОТПРАВЛЯЛ."
+            return f"ТЕСТ УСПЕШЕН. Скачано {len(downloaded_files)} файлов из чата {chat_id}. В ОТК не отправлял."
 
-        # --- БОЕВОЙ РЕЖИМ (С ОТПРАВКОЙ В ОТК) ---
+        # 3. Запускаем робота в ОТК (Playwright)
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             page = browser.new_page()
@@ -51,7 +75,8 @@ def send_to_otk(driver_name: str, truck_plate: str, trailer_plate: str, file_b64
             page.fill('input[name="fill-trailerOwnerFull"]', 'ИП Тестов')
             page.fill('input[name="trailerPlate"]', trailer_plate)
 
-            page.set_input_files('input[type="file"]', [file_path])
+            # Загружаем все найденные файлы
+            page.set_input_files('input[type="file"]', downloaded_files)
             time.sleep(3)
 
             page.click('button[type="submit"]:has-text("Создать")')
