@@ -22,24 +22,33 @@ def send_to_otk_from_bitrix_chat(chat_name: str, driver_name: str, truck_plate: 
         if res.status_code != 200:
             return f"Ошибка API Битрикс24 (recent): {res.text}"
 
-        items = res.json().get('result', {}).get('items', [])
+        # ИСПРАВЛЕНИЕ: im.recent.get возвращает список в поле result, а не словарь
+        result_data = res.json().get('result', [])
+        if isinstance(result_data, dict):
+            items = result_data.get('items', [])
+        else:
+            items = result_data
+
+        if not items:
+            return f"Ошибка: Битрикс24 вернул пустой список чатов. Проверь права вебхука (im)."
         
         # 2. Ищем чат по названию
         target_chat_id = None
         for item in items:
             title = item.get('title', '')
-            # Ищем чат, в названии которого есть М02 (или M02)
             if chat_name.lower() in title.lower() or "м02" in title.lower() or "m02" in title.lower():
-                target_chat_id = item.get('id') # Это будет chat123 или подобное
+                target_chat_id = item.get('id')
                 break
 
         if not target_chat_id:
-            return f"Ошибка: Не удалось найти чат с названием '{chat_name}'. Проверь, как он называется в Битрикс24."
+            # Выведем список найденных названий для отладки
+            titles = [item.get('title', 'Без названия') for item in items]
+            return f"Ошибка: Не удалось найти чат '{chat_name}'. Доступные чаты: {titles}"
 
         # 3. Получаем историю сообщений этого чата
         res_msgs = requests.post(f"{BITRIX_WEBHOOK}im.dialog.messages.get.json", json={
             "DIALOG_ID": target_chat_id,
-            "LIMIT": 20 
+            "LIMIT": 30 
         })
         
         messages = res_msgs.json().get('result', {}).get('messages', [])
@@ -51,7 +60,8 @@ def send_to_otk_from_bitrix_chat(chat_name: str, driver_name: str, truck_plate: 
         for msg in messages:
             files = msg.get('files', [])
             for file in files:
-                file_url = file.get('urlDownload')
+                # В Битрикс24 ссылка может называться urlDownload или urlShow
+                file_url = file.get('urlDownload') or file.get('urlShow')
                 if file_url:
                     file_path = f"/tmp/doc_{file_count}.pdf"
                     file_content = requests.get(file_url).content
@@ -61,7 +71,7 @@ def send_to_otk_from_bitrix_chat(chat_name: str, driver_name: str, truck_plate: 
                     file_count += 1
         
         if not downloaded_files:
-            return f"Ошибка: В чате '{target_chat_id}' не найдено файлов."
+            return f"Ошибка: В чате '{target_chat_id}' не найдено файлов. Проверь, что файлы прикреплены к сообщениям."
 
         if test_mode:
             return f"ТЕСТ УСПЕШЕН. Чат найден (ID: {target_chat_id}). Скачано {len(downloaded_files)} файлов. В ОТК не отправлял."
@@ -102,12 +112,12 @@ def send_to_otk_from_bitrix_chat(chat_name: str, driver_name: str, truck_plate: 
             browser.close()
             
             if "/create/" in result_link:
-                return f"Ошибка: форма не отправилась."
+                return f"Ошибка: форма в ОТК не отправилась."
             
             return f"Успешно! Ссылка на результат: {result_link}"
 
     except Exception as e:
-        return f"Ошибка: {str(e)}"
+        return f"Ошибка Python: {str(e)}"
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
