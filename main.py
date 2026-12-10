@@ -9,7 +9,7 @@ OTK_URL = "https://lk.otk.su/login"
 OTK_USER = "replitovnareplita@gmail.com" 
 OTK_PASS = "aspsber26" 
 # Твой вебхук Битрикс24 (не забудь свой URL!)
-BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/твой_код_вебхука/" 
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/" 
 
 mcp = FastMCP("OTK_M02")
 
