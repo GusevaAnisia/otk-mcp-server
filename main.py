@@ -9,9 +9,8 @@ from datetime import datetime
 OTK_URL = "https://lk.otk.su/login" 
 OTK_USER = "replitovnareplita@gmail.com" 
 OTK_PASS = "aspsber26" 
-BITRIX_WEBHOOK = "" # ВСТАВЬ СЮДА СВОЙ ВЕБХУК
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/твой_код_вебхука/" 
 
-# ИСПОЛЬЗУЕМ СТАНДАРТНОЕ ПОЛЕ КОММЕНТАРИЯ
 OTK_RESULT_FIELD = "COMMENTS" 
 
 mcp = FastMCP("OTK_M02")
@@ -21,11 +20,12 @@ def send_to_otk_from_bitrix_chat(
     chat_name: str, driver_name: str, phone: str, truck_owner: str,
     truck_plate: str, trailer_owner: str, trailer_plate: str, 
     deal_id: str, 
+    filter_keyword: str = "", # НОВЫЙ ПАРАМЕТР: ищем файлы только в нужном сообщении
     entity_type: str = "deal", 
-    responsible_name: str = "Логист Тестов Т.Т.", # <-- ДОБАВЛЕНО СЮДА
+    responsible_name: str = "Логист Тестов Т.Т.",
     test_mode: bool = False
 ) -> str:
-    """Ищет чат, забирает файлы, отправляет в ОТК и пишет результат в поле."""
+    """Ищет чат, забирает файлы по ключевому слову, отправляет в ОТК."""
     try:
         # 1. Ищем чат
         res = requests.post(f"{BITRIX_WEBHOOK}im.recent.get.json", json={"SKIP_OPENLINES": "Y"})
@@ -41,16 +41,26 @@ def send_to_otk_from_bitrix_chat(
         if not target_chat_id:
             return f"Ошибка: Чат '{chat_name}' не найден."
 
-        # 2. Скачиваем файлы
-        res_msgs = requests.post(f"{BITRIX_WEBHOOK}im.dialog.messages.get.json", json={"DIALOG_ID": target_chat_id, "LIMIT": 50})
+        # 2. Скачиваем файлы (с фильтрацией)
+        res_msgs = requests.post(f"{BITRIX_WEBHOOK}im.dialog.messages.get.json", json={"DIALOG_ID": target_chat_id, "LIMIT": 100})
         result_data = res_msgs.json().get('result', {})
         messages = result_data.get('messages', []) if isinstance(result_data, dict) else result_data if isinstance(result_data, list) else []
 
         downloaded_files = []
         file_count = 0
+        found_messages = 0
 
         for msg in messages:
             if not isinstance(msg, dict): continue
+            
+            # --- НОВАЯ ЛОГИКА ФИЛЬТРАЦИИ ---
+            msg_text = msg.get('text', '').lower()
+            if filter_keyword and filter_keyword.lower() not in msg_text:
+                continue # Пропускаем сообщение, если в нем нет ключевого слова
+            # --------------------------------
+            
+            found_messages += 1
+
             files = msg.get('files', [])
             if isinstance(files, list):
                 for file in files:
@@ -59,6 +69,7 @@ def send_to_otk_from_bitrix_chat(
                         file_path = f"/tmp/doc_{file_count}{ext}"
                         with open(file_path, "wb") as f: f.write(requests.get(file.get('urlDownload') or file.get('urlShow'), timeout=15).content)
                         downloaded_files.append(file_path); file_count += 1
+                        
             params = msg.get('params', {})
             if isinstance(params, dict):
                 file_ids = params.get('FILE_ID', [])
@@ -74,10 +85,10 @@ def send_to_otk_from_bitrix_chat(
                             downloaded_files.append(file_path); file_count += 1
 
         if not downloaded_files:
-            return f"Ошибка: В чате '{target_chat_id}' не найдено файлов."
+            return f"Ошибка: Не найдено файлов. Проверь, есть ли сообщение с текстом '{filter_keyword}' и прикрепленными к нему файлами."
 
         if test_mode:
-            return f"ТЕСТ УСПЕШЕН! Скачано файлов: {len(downloaded_files)}."
+            return f"ТЕСТ УСПЕШЕН! Найдено сообщений: {found_messages}. Скачано файлов: {len(downloaded_files)}."
 
         # 3. Отправляем в ОТК
         with sync_playwright() as p:
@@ -87,19 +98,24 @@ def send_to_otk_from_bitrix_chat(
             page.fill('input[name="identifier"]', OTK_USER)
             page.fill('input[name="password"]', OTK_PASS)
             page.click('button[type="submit"]')
+            
             page.wait_for_selector('text="Водитель и ТС"', timeout=15000)
             page.click('text="Водитель и ТС"')
             page.wait_for_selector('input[name="fill-driverFull"]', timeout=15000)
+            
             page.fill('input[name="fill-driverFull"]', driver_name)
             page.fill('input[name="driverBirthday"]', '01.01.1990') 
             page.fill('input[name="fill-driver1"]', phone)
             page.fill('input[name="fill-truckOwnerFull"]', truck_owner)
             page.fill('input[name="truckPlate"]', truck_plate)
+            
             page.check('input[name="hasTrailer"][value="with"]')
             page.fill('input[name="fill-trailerOwnerFull"]', trailer_owner)
             page.fill('input[name="trailerPlate"]', trailer_plate)
+            
             page.set_input_files('input[type="file"]', downloaded_files)
             time.sleep(4)
+            
             page.click('button[type="submit"]:has-text("Создать")')
             try: page.wait_for_url(lambda url: "/create/" not in url, timeout=20000)
             except Exception: pass
@@ -109,13 +125,13 @@ def send_to_otk_from_bitrix_chat(
             if "/create/" in result_link:
                 return f"Ошибка: форма в ОТК не отправилась."
             
-            # 4. Формируем красивый HTML-текст для поля
+            # 4. Формируем текст
             date_str = datetime.now().strftime("%d.%m.%Y %H:%M")
             comment_text = (
                 f"<b>Дата:</b> {date_str}<br>"
                 f"<b>Статус:</b> Отправлен на проверку<br>"
                 f"<b>Состав:</b> {driver_name} (Тягач: {truck_plate}, Прицеп: {trailer_plate})<br>"
-                f"<b>Ответственный:</b> {responsible_name}<br>" # <-- ЗАМЕНЕНО ЗДЕСЬ
+                f"<b>Ответственный:</b> {responsible_name}<br>"
                 f"<b>Ссылка на результат:</b> <a href='{result_link}'>{result_link}</a>"
             )
 
