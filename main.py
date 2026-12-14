@@ -17,9 +17,11 @@ OTK_RESULT_FIELD = "COMMENTS"
 mcp = FastMCP("OTK_M02")
 
 
-def normalize(s: str) -> str:
-    """Кириллические М/м -> латинские m, остальное в нижний регистр."""
-    return (s or "").lower().replace("м", "m")
+def normalize(s) -> str:
+    """Безопасная нормализация: принимает str, int, None."""
+    if s is None:
+        return ""
+    return str(s).lower().replace("м", "m")
 
 
 @mcp.tool()
@@ -56,16 +58,18 @@ def send_to_otk_from_bitrix_chat(
                 continue
             title = item.get("title", "")
             item_id = item.get("id", "")
-            if (
-                normalize(title) == norm_chat
-                or item_id == chat_name
-                or normalize(item_id) == norm_chat
-            ):
+            chat_id = item.get("chat_id", "")
+            candidates = [title, item_id, chat_id]
+            if any(normalize(c) == norm_chat for c in candidates):
                 target_chat_id = item_id
                 break
 
         if not target_chat_id:
-            titles = [f"{it.get('title')} ({it.get('id')})" for it in items if isinstance(it, dict)]
+            titles = [
+                f"{it.get('title')} (id={it.get('id')}, chat_id={it.get('chat_id')})"
+                for it in items
+                if isinstance(it, dict)
+            ]
             return f"Ошибка: Чат '{chat_name}' не найден. Доступные чаты: {titles[:10]}"
 
         # 2. Получаем сообщения
@@ -92,8 +96,11 @@ def send_to_otk_from_bitrix_chat(
         # 3. Выбираем сообщения-кандидаты
         candidates = []
         if filter_keyword:
-            fk = filter_keyword.lower()
-            candidates = [m for m in messages_sorted if fk in (m.get("text") or "").lower()]
+            fk = normalize(filter_keyword)
+            candidates = [
+                m for m in messages_sorted
+                if fk in normalize(m.get("text"))
+            ]
         else:
             for m in messages_sorted:
                 has_files = bool(m.get("files")) or bool((m.get("params") or {}).get("FILE_ID"))
@@ -212,7 +219,7 @@ def send_to_otk_from_bitrix_chat(
             update_status = "⚠️ Не удалось записать (не передан ID)."
             if deal_id:
                 method = "crm.lead.update" if entity_type == "lead" else "crm.deal.update"
-                payload = {"id": deal_id, "fields": {OTK_RESULT_FIELD: comment_text}}
+                payload = {"id": str(deal_id), "fields": {OTK_RESULT_FIELD: comment_text}}
                 res_update = requests.post(f"{BITRIX_WEBHOOK}{method}.json", json=payload)
                 if res_update.status_code == 200 and "error" not in res_update.json():
                     update_status = f"✅ Результат успешно записан в {entity_type} {deal_id}!"
