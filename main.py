@@ -10,16 +10,15 @@ OTK_URL = "https://lk.otk.su/login"
 OTK_USER = "replitovnareplita@gmail.com"
 OTK_PASS = "aspsber26"
 # ВСТАВЬ СВОЙ ВЕБХУК БИТРИКС24 (со слэшем на конце)
-BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/"
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/ТВОЙ_КОД/"
 
-# Поле сделки "Проверка ОТК" (type: string)
+# Пишем ТОЛЬКО в стандартное поле "Комментарий" лида
 OTK_RESULT_FIELD = "COMMENTS"
 
 mcp = FastMCP("OTK_M02")
 
 
 def normalize(s) -> str:
-    """Безопасная нормализация: принимает str, int, None."""
     if s is None:
         return ""
     return str(s).lower().replace("м", "m")
@@ -27,25 +26,6 @@ def normalize(s) -> str:
 
 def log(msg: str):
     print(f"[OTK] {msg}", flush=True)
-
-
-@mcp.tool()
-def test_bitrix_write(
-    deal_id: str,
-    entity_type: str = "deal",
-    test_text: str = "ТЕСТ ЗАПИСИ В ПОЛЕ ПРОВЕРКА ОТК",
-) -> str:
-    """Пишет тестовый текст в поле Проверка ОТК без отправки в ОТК."""
-    try:
-        method = "crm.lead.update" if entity_type == "lead" else "crm.deal.update"
-        payload = {"id": str(deal_id), "fields": {OTK_RESULT_FIELD: test_text}}
-        res = requests.post(f"{BITRIX_WEBHOOK}{method}.json", json=payload)
-        log(f"test_bitrix_write: status={res.status_code}, body={res.text[:500]}")
-        if res.status_code == 200 and "error" not in res.json():
-            return f"✅ Тест записи: поле {OTK_RESULT_FIELD} обновлено в {entity_type} {deal_id}"
-        return f"⚠️ Ошибка записи: {res.text}"
-    except Exception as e:
-        return f"Ошибка: {e}"
 
 
 @mcp.tool()
@@ -59,14 +39,18 @@ def send_to_otk_from_bitrix_chat(
     deal_id: str,
     chat_name: str = "M02",
     filter_keyword: str = "",
-    entity_type: str = "deal",
+    entity_type: str = "lead",
     responsible_name: str = "Логист Тестов Т.Т.",
     test_mode: bool = False,
 ) -> str:
-    """Ищет чат, забирает файлы, отправляет в ОТК и пишет результат в поле."""
+    """Ищет чат, забирает файлы, отправляет в ОТК и пишет результат ТОЛЬКО в лид."""
     try:
+        # ЖЁСТКАЯ ЗАЩИТА: запись разрешена только в лиды
+        if entity_type != "lead":
+            return "Ошибка: запись результата разрешена только в лид (entity_type='lead'). В сделки запись отключена."
+
         log(
-            f"start: chat_name={chat_name!r}, deal_id={deal_id!r}, "
+            f"start: chat_name={chat_name!r}, lead_id={deal_id!r}, "
             f"entity_type={entity_type!r}, filter_keyword={filter_keyword!r}, "
             f"test_mode={test_mode!r}"
         )
@@ -240,7 +224,7 @@ def send_to_otk_from_bitrix_chat(
             status_note = "" if url_changed else " (URL не изменился — проверь ОТК вручную)"
             log(f"result_link={result_link!r}, url_changed={url_changed}")
 
-            # 6. Формируем текст и пишем в Битрикс24
+            # 6. Формируем текст и пишем ТОЛЬКО в лид
             date_str = datetime.now().strftime("%d.%m.%Y %H:%M")
             comment_text = (
                 f"Дата: {date_str}\n"
@@ -252,12 +236,11 @@ def send_to_otk_from_bitrix_chat(
 
             update_status = "⚠️ Не удалось записать (не передан ID)."
             if deal_id:
-                method = "crm.lead.update" if entity_type == "lead" else "crm.deal.update"
                 payload = {"id": str(deal_id), "fields": {OTK_RESULT_FIELD: comment_text}}
-                res_update = requests.post(f"{BITRIX_WEBHOOK}{method}.json", json=payload)
+                res_update = requests.post(f"{BITRIX_WEBHOOK}crm.lead.update.json", json=payload)
                 log(f"bitrix status={res_update.status_code}, body={res_update.text[:500]}")
                 if res_update.status_code == 200 and "error" not in res_update.json():
-                    update_status = f"✅ Записано в {entity_type} {deal_id}{status_note}"
+                    update_status = f"✅ Записано в lead {deal_id}{status_note}"
                 else:
                     update_status = f"⚠️ Ошибка записи в Bitrix24: {res_update.text}"
 
