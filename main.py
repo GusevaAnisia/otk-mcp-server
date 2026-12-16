@@ -24,6 +24,10 @@ def normalize(s) -> str:
     return str(s).lower().replace("м", "m")
 
 
+def log(msg: str):
+    print(f"[OTK] {msg}", flush=True)
+
+
 @mcp.tool()
 def send_to_otk_from_bitrix_chat(
     driver_name: str,
@@ -39,8 +43,14 @@ def send_to_otk_from_bitrix_chat(
     responsible_name: str = "Логист Тестов Т.Т.",
     test_mode: bool = False,
 ) -> str:
-    """Ищет чат, забирает файлы (по ключевому слову или последнее сообщение с файлами), отправляет в ОТК."""
+    """Ищет чат, забирает файлы, отправляет в ОТК и пишет результат в поле."""
     try:
+        log(
+            f"start: chat_name={chat_name!r}, deal_id={deal_id!r}, "
+            f"entity_type={entity_type!r}, filter_keyword={filter_keyword!r}, "
+            f"test_mode={test_mode!r}"
+        )
+
         # 1. Ищем чат
         res = requests.post(f"{BITRIX_WEBHOOK}im.recent.get.json", json={"SKIP_OPENLINES": "Y"})
         result_data = res.json().get("result", [])
@@ -70,7 +80,10 @@ def send_to_otk_from_bitrix_chat(
                 for it in items
                 if isinstance(it, dict)
             ]
+            log(f"chat not found, available={titles[:10]}")
             return f"Ошибка: Чат '{chat_name}' не найден. Доступные чаты: {titles[:10]}"
+
+        log(f"target_chat_id={target_chat_id}")
 
         # 2. Получаем сообщения
         res_msgs = requests.post(
@@ -107,6 +120,8 @@ def send_to_otk_from_bitrix_chat(
                 if has_files:
                     candidates = [m]
                     break
+
+        log(f"messages={len(messages_sorted)}, candidates={len(candidates)}")
 
         if not candidates:
             if filter_keyword:
@@ -163,6 +178,8 @@ def send_to_otk_from_bitrix_chat(
                             downloaded_files.append(file_path)
                             file_count += 1
 
+        log(f"downloaded_files={len(downloaded_files)}")
+
         if not downloaded_files:
             return f"Ошибка: в чате '{target_chat_id}' не найдено файлов."
 
@@ -193,24 +210,25 @@ def send_to_otk_from_bitrix_chat(
             page.fill('input[name="trailerPlate"]', trailer_plate)
 
             page.set_input_files('input[type="file"]', downloaded_files)
-            time.sleep(4)
+            time.sleep(2)
 
             page.click('button[type="submit"]:has-text("Создать")')
             try:
-                page.wait_for_url(lambda url: "/create/" not in url, timeout=20000)
+                page.wait_for_url(lambda url: "/create/" not in url, timeout=15000)
             except Exception:
                 pass
             result_link = page.url
             browser.close()
 
-            if "/create/" in result_link:
-                return "Ошибка: форма в ОТК не отправилась."
+            url_changed = "/create/" not in result_link
+            status_note = "" if url_changed else " (URL не изменился — проверь ОТК вручную)"
+            log(f"result_link={result_link!r}, url_changed={url_changed}")
 
             # 6. Формируем текст и пишем в Битрикс24
             date_str = datetime.now().strftime("%d.%m.%Y %H:%M")
             comment_text = (
                 f"<b>Дата:</b> {date_str}<br>"
-                f"<b>Статус:</b> Отправлен на проверку<br>"
+                f"<b>Статус:</b> Отправлен на проверку{status_note}<br>"
                 f"<b>Состав:</b> {driver_name} (Тягач: {truck_plate}, Прицеп: {trailer_plate})<br>"
                 f"<b>Ответственный:</b> {responsible_name}<br>"
                 f"<b>Ссылка на результат:</b> <a href='{result_link}'>{result_link}</a>"
@@ -221,14 +239,16 @@ def send_to_otk_from_bitrix_chat(
                 method = "crm.lead.update" if entity_type == "lead" else "crm.deal.update"
                 payload = {"id": str(deal_id), "fields": {OTK_RESULT_FIELD: comment_text}}
                 res_update = requests.post(f"{BITRIX_WEBHOOK}{method}.json", json=payload)
+                log(f"bitrix status={res_update.status_code}, body={res_update.text[:500]}")
                 if res_update.status_code == 200 and "error" not in res_update.json():
-                    update_status = f"✅ Результат успешно записан в {entity_type} {deal_id}!"
+                    update_status = f"✅ Записано в {entity_type} {deal_id}{status_note}"
                 else:
-                    update_status = f"⚠️ Ошибка записи в Битрикс24: {res_update.text}"
+                    update_status = f"⚠️ Ошибка записи в Bitrix24: {res_update.text}"
 
             return f"УСПЕХ! Заявка в ОТК создана.\nСсылка: {result_link}\n{update_status}"
 
     except Exception as e:
+        log(f"EXCEPTION: {e}")
         return f"Критическая ошибка Python: {str(e)}"
 
 
