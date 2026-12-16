@@ -10,9 +10,10 @@ OTK_URL = "https://lk.otk.su/login"
 OTK_USER = "replitovnareplita@gmail.com"
 OTK_PASS = "aspsber26"
 # ВСТАВЬ СВОЙ ВЕБХУК БИТРИКС24 (со слэшем на конце)
-BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/"
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/ТВОЙ_КОД/"
 
-OTK_RESULT_FIELD = "COMMENTS"
+# Поле сделки "Проверка ОТК" (type: string)
+OTK_RESULT_FIELD = "UF_CRM_1793978800123"
 
 mcp = FastMCP("OTK_M02")
 
@@ -69,8 +70,7 @@ def send_to_otk_from_bitrix_chat(
             title = item.get("title", "")
             item_id = item.get("id", "")
             chat_id = item.get("chat_id", "")
-            candidates = [title, item_id, chat_id]
-            if any(normalize(c) == norm_chat for c in candidates):
+            if any(normalize(c) == norm_chat for c in [title, item_id, chat_id]):
                 target_chat_id = item_id
                 break
 
@@ -110,10 +110,7 @@ def send_to_otk_from_bitrix_chat(
         candidates = []
         if filter_keyword:
             fk = normalize(filter_keyword)
-            candidates = [
-                m for m in messages_sorted
-                if fk in normalize(m.get("text"))
-            ]
+            candidates = [m for m in messages_sorted if fk in normalize(m.get("text"))]
         else:
             for m in messages_sorted:
                 has_files = bool(m.get("files")) or bool((m.get("params") or {}).get("FILE_ID"))
@@ -227,11 +224,11 @@ def send_to_otk_from_bitrix_chat(
             # 6. Формируем текст и пишем в Битрикс24
             date_str = datetime.now().strftime("%d.%m.%Y %H:%M")
             comment_text = (
-                f"<b>Дата:</b> {date_str}<br>"
-                f"<b>Статус:</b> Отправлен на проверку{status_note}<br>"
-                f"<b>Состав:</b> {driver_name} (Тягач: {truck_plate}, Прицеп: {trailer_plate})<br>"
-                f"<b>Ответственный:</b> {responsible_name}<br>"
-                f"<b>Ссылка на результат:</b> <a href='{result_link}'>{result_link}</a>"
+                f"Дата: {date_str}\n"
+                f"Статус: Отправлен на проверку{status_note}\n"
+                f"Состав: {driver_name} (Тягач: {truck_plate}, Прицеп: {trailer_plate})\n"
+                f"Ответственный: {responsible_name}\n"
+                f"Ссылка на результат: {result_link}"
             )
 
             update_status = "⚠️ Не удалось записать (не передан ID)."
