@@ -30,6 +30,25 @@ def log(msg: str):
 
 
 @mcp.tool()
+def test_bitrix_write(
+    deal_id: str,
+    entity_type: str = "deal",
+    test_text: str = "ТЕСТ ЗАПИСИ В ПОЛЕ ПРОВЕРКА ОТК",
+) -> str:
+    """Пишет тестовый текст в поле Проверка ОТК без отправки в ОТК."""
+    try:
+        method = "crm.lead.update" if entity_type == "lead" else "crm.deal.update"
+        payload = {"id": str(deal_id), "fields": {OTK_RESULT_FIELD: test_text}}
+        res = requests.post(f"{BITRIX_WEBHOOK}{method}.json", json=payload)
+        log(f"test_bitrix_write: status={res.status_code}, body={res.text[:500]}")
+        if res.status_code == 200 and "error" not in res.json():
+            return f"✅ Тест записи: поле {OTK_RESULT_FIELD} обновлено в {entity_type} {deal_id}"
+        return f"⚠️ Ошибка записи: {res.text}"
+    except Exception as e:
+        return f"Ошибка: {e}"
+
+
+@mcp.tool()
 def send_to_otk_from_bitrix_chat(
     driver_name: str,
     phone: str,
