@@ -10,7 +10,7 @@ OTK_URL = "https://lk.otk.su/login"
 OTK_USER = "replitovnareplita@gmail.com"
 OTK_PASS = "aspsber26"
 # ВСТАВЬ СВОЙ ВЕБХУК БИТРИКС24 (со слэшем на конце)
-BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/ТВОЙ_КОД/"
+BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/"
 
 # Поле сделки "Проверка ОТК" (type: string)
 OTK_RESULT_FIELD = "UF_CRM_1793978800123"
