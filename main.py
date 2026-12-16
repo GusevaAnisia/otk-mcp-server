@@ -13,7 +13,7 @@ OTK_PASS = "aspsber26"
 BITRIX_WEBHOOK = "https://b24-9ud4nn.bitrix24.ru/rest/14/4161wxds15wdkfmf/"
 
 # Поле сделки "Проверка ОТК" (type: string)
-OTK_RESULT_FIELD = "UF_CRM_1793978800123"
+OTK_RESULT_FIELD = "COMMENTS"
 
 mcp = FastMCP("OTK_M02")
 
